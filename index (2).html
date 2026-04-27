@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="pt-br">
+<head>
+<meta charset="UTF-8">
+<title>Controle de Visitas</title>
+
+<script src="https://d3js.org/d3.v7.min.js"></script>
+
+<style>
+body {
+    font-family: Arial;
+    background: #f4f6f9;
+    padding: 15px;
+}
+
+h1 {
+    text-align: center;
+}
+
+input, button {
+    padding: 10px;
+    margin: 5px;
+}
+
+button {
+    cursor: pointer;
+    border: none;
+    background: #007bff;
+    color: white;
+    border-radius: 5px;
+}
+
+.card {
+    background: white;
+    padding: 10px;
+    margin-top: 10px;
+    border-radius: 8px;
+}
+
+.atrasado {
+    border-left: 5px solid red;
+}
+
+.ok {
+    border-left: 5px solid green;
+}
+
+#grafico {
+    margin-top: 20px;
+    display: flex;
+    justify-content: center;
+}
+
+#detalhes, #sequencia {
+    margin-top: 20px;
+    background: white;
+    padding: 10px;
+    border-radius: 8px;
+}
+</style>
+
+</head>
+
+<body>
+
+<h1>Controle de Visitas</h1>
+
+<input type="text" id="nome" placeholder="Nome da pessoa">
+<button onclick="adicionar()">Adicionar</button>
+<button onclick="gerarRelatorio()">Gerar Relatório</button>
+<button onclick="mostrarSequencia()">Ver Sequência</button>
+<button onclick="apagarDados()" style="background:red;">Apagar Dados</button>
+
+<div id="lista"></div>
+
+<div id="grafico"></div>
+
+<div id="detalhes"><strong>Clique no gráfico para ver os nomes</strong></div>
+
+<div id="sequencia"></div>
+
+<script>
+
+let pessoas = JSON.parse(localStorage.getItem("pessoas")) || [];
+
+function salvar() {
+    localStorage.setItem("pessoas", JSON.stringify(pessoas));
+}
+
+function adicionar() {
+    let nome = document.getElementById("nome").value;
+    if(nome === "") return;
+
+    pessoas.push({
+        nome: nome,
+        ultimaVisita: null
+    });
+
+    document.getElementById("nome").value = "";
+    salvar();
+    atualizar();
+}
+
+function apagarDados() {
+    if(confirm("Tem certeza que deseja apagar TODOS os dados?")) {
+        pessoas = [];
+        salvar();
+        atualizar();
+        document.getElementById("grafico").innerHTML = "";
+        document.getElementById("detalhes").innerHTML = "";
+        document.getElementById("sequencia").innerHTML = "";
+    }
+}
+
+function diasSemVisita(data) {
+    if(!data) return 999;
+
+    let hoje = new Date();
+    let ultima = new Date(data);
+
+    let diff = hoje - ultima;
+    return Math.floor(diff / (1000 * 60 * 60 * 24));
+}
+
+function registrarVisita(index) {
+    pessoas[index].ultimaVisita = new Date().toISOString().split('T')[0];
+    salvar();
+    atualizar();
+}
+
+function editarData(index, novaData) {
+    pessoas[index].ultimaVisita = novaData;
+    salvar();
+    atualizar();
+}
+
+function atualizar() {
+
+    pessoas.sort((a,b) => diasSemVisita(b.ultimaVisita) - diasSemVisita(a.ultimaVisita));
+
+    let html = "";
+
+    pessoas.forEach((p, i) => {
+
+        let dias = diasSemVisita(p.ultimaVisita);
+
+        html += `
+        <div class="card ${dias > 7 ? 'atrasado' : 'ok'}">
+            <strong>${p.nome}</strong><br>
+            Última visita:
+            <input type="date" value="${p.ultimaVisita || ''}" onchange="editarData(${i}, this.value)">
+            <br>
+            Dias sem visita: ${dias}
+            <br><br>
+            <button onclick="registrarVisita(${i})">Visitei Hoje</button>
+        </div>
+        `;
+    });
+
+    document.getElementById("lista").innerHTML = html;
+}
+
+function gerarRelatorio() {
+
+    document.getElementById("grafico").innerHTML = "";
+
+    let categorias = {
+        nunca: [],
+        atrasado: [],
+        emDia: []
+    };
+
+    pessoas.forEach(p => {
+        let dias = diasSemVisita(p.ultimaVisita);
+
+        if(!p.ultimaVisita) categorias.nunca.push(p.nome);
+        else if(dias > 7) categorias.atrasado.push(p.nome);
+        else categorias.emDia.push(p.nome);
+    });
+
+    let data = [
+        {label: "Nunca visitado", value: categorias.nunca.length, nomes: categorias.nunca},
+        {label: "Atrasado", value: categorias.atrasado.length, nomes: categorias.atrasado},
+        {label: "Em dia", value: categorias.emDia.length, nomes: categorias.emDia}
+    ];
+
+    let width = 300;
+    let height = 300;
+    let radius = Math.min(width, height) / 2;
+
+    let svg = d3.select("#grafico")
+        .append("svg")
+        .attr("width", width)
+        .attr("height", height)
+        .append("g")
+        .attr("transform", `translate(${width/2}, ${height/2})`);
+
+    let color = d3.scaleOrdinal()
+        .domain(data.map(d => d.label))
+        .range(["#ff4d4d", "#ffa500", "#4caf50"]);
+
+    let pie = d3.pie().value(d => d.value);
+    let arc = d3.arc().innerRadius(0).outerRadius(radius);
+
+    let arcs = svg.selectAll("arc")
+        .data(pie(data))
+        .enter()
+        .append("g");
+
+    arcs.append("path")
+        .attr("d", arc)
+        .attr("fill", d => color(d.data.label))
+        .style("cursor", "pointer")
+        .on("click", function(event, d) {
+
+            let nomes = d.data.nomes;
+
+            let lista = nomes.length > 0
+                ? nomes.join("<br>")
+                : "Nenhuma pessoa";
+
+            document.getElementById("detalhes").innerHTML =
+                `<strong>${d.data.label}</strong><br><br>${lista}`;
+        });
+
+    arcs.append("text")
+        .attr("transform", d => `translate(${arc.centroid(d)})`)
+        .attr("text-anchor", "middle")
+        .style("fill", "#fff")
+        .text(d => d.data.value);
+}
+
+function mostrarSequencia() {
+
+    let listaOrdenada = [...pessoas].sort(
+        (a,b) => diasSemVisita(b.ultimaVisita) - diasSemVisita(a.ultimaVisita)
+    );
+
+    let html = "<strong>Ordem de prioridade (mais tempo sem visita):</strong><br><br>";
+
+    listaOrdenada.forEach(p => {
+
+        let dias = diasSemVisita(p.ultimaVisita);
+
+        html += `
+        ${p.nome} - 
+        ${p.ultimaVisita ? new Date(p.ultimaVisita).toLocaleDateString() : "Nunca"} 
+        (${dias} dias)<br>
+        `;
+    });
+
+    document.getElementById("sequencia").innerHTML = html;
+}
+
+atualizar();
+
+</script>
+
+</body>
+</html>
